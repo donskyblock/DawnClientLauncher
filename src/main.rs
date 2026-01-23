@@ -3,9 +3,16 @@ use std::env;
 use std::fs::{File, create_dir_all};
 use std::io::copy;
 use std::path::PathBuf;
-
+use std::fs;
+use std::io;
 use reqwest::blocking::get;
 use reqwest::Url;
+use zip::ZipArchive;
+
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt; // <-- import the trait for from_mode
+
+
 fn download_update() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let filename = "dawn.jar";
     let url = "https://cdn.donskyblock.xyz/dawn/latest/dawn.jar";
@@ -35,6 +42,73 @@ fn download_update() -> Result<PathBuf, Box<dyn std::error::Error>> {
     println!("Downloaded {} to {:?}", filename, file_path);
     Ok(file_path)
 }
+
+
+fn download_assets() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let filename = "assets.zip";
+    let url = "https://cdn.donskyblock.xyz/dawn/assets/assets.zip";
+
+    // OS-specific app data dir
+    let app_data_dir = if cfg!(target_os = "windows") {
+        env::var("APPDATA")?
+    } else {
+        let home = env::var("HOME")?;
+        format!("{}/.local/share", home)
+    };
+
+    // Build path: {app_data_dir}/dawnclient/assets/{filename}
+    let mut file_path = PathBuf::from(&app_data_dir);
+    file_path.push("dawnclient");
+    file_path.push("assets");
+    create_dir_all(&file_path)?;
+    file_path.push(filename);
+
+    // Download file
+    let url = Url::parse(url)?;
+    let response = get(url)?.error_for_status()?;
+
+    let bytes = response.bytes()?;          // keep bytes alive
+    let mut file = File::create(&file_path)?;
+    copy(&mut bytes.as_ref(), &mut file)?;  // write bytes to file
+
+    // Open the zip file
+    let file_zip = File::open(&file_path)?;
+    let mut archive = ZipArchive::new(file_zip)?;
+
+    // Extract all files
+    for i in 0..archive.len() {
+        let mut file = archive.by_index(i)?;
+        let outpath = match file.enclosed_name() {
+            Some(path) => {
+                // Prepend the base extraction path
+                let mut p = PathBuf::from(&file_path.parent().unwrap()); // {app_data_dir}/dawnclient/assets
+                p.push(path);
+                p
+            }
+            None => continue,
+        };
+
+        if file.name().ends_with('/') {
+            create_dir_all(&outpath)?;
+        } else {
+            if let Some(parent) = outpath.parent() {
+                create_dir_all(parent)?;
+            }
+            let mut outfile = File::create(&outpath)?;
+            io::copy(&mut file, &mut outfile)?;
+        }
+
+        // Set permissions on Unix
+        #[cfg(unix)]
+        if let Some(mode) = file.unix_mode() {
+            fs::set_permissions(&outpath, fs::Permissions::from_mode(mode))?;
+        }
+    }
+
+    println!("Downloaded and extracted {} to {:?}", filename, file_path.parent().unwrap());
+    Ok(file_path)
+}
+
 
 fn main() {
     let native_options = eframe::NativeOptions::default();
@@ -207,14 +281,18 @@ impl eframe::App for MyEguiApp {
                                         .rounding(egui::Rounding::same(22.0));
 
                                     if ui.add(play).clicked() {
-                                        println!(
-                                            "Launching {}",
-                                            self.accounts[self.selected_account]
-                                        );
                                         match download_update() {
                                             Ok(path) => println!("Downloaded JAR to {:?}", path),
                                             Err(e) => eprintln!("Download failed: {}", e),
                                         }
+                                        match download_assets() {
+                                            Ok(path) => println!("Downloaded Assets to {:?}", path),
+                                            Err(e) => eprintln!("Download failed: {}", e),
+                                        }
+                                        println!(
+                                            "Launching {}",
+                                            self.accounts[self.selected_account]
+                                        );
                                     }
 
                                     ui.add_space(14.0);
