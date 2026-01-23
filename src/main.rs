@@ -1,4 +1,40 @@
 use eframe::egui;
+use std::env;
+use std::fs::{File, create_dir_all};
+use std::io::copy;
+use std::path::PathBuf;
+
+use reqwest::blocking::get;
+use reqwest::Url;
+fn download_update() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let filename = "dawn.jar";
+    let url = "https://cdn.donskyblock.xyz/dawn/latest/dawn.jar";
+
+    // OS-specific app data dir
+    let app_data_dir = if cfg!(target_os = "windows") {
+        env::var("APPDATA")?
+    } else {
+        let home = env::var("HOME")?;
+        format!("{}/.local/share", home)
+    };
+
+    let mut file_path = PathBuf::from(&app_data_dir);
+    file_path.push("dawnclient");
+    file_path.push("libs");
+    create_dir_all(&file_path)?;
+    file_path.push(filename);
+
+    let url = Url::parse(url)?;
+    let response = reqwest::blocking::get(url)?.error_for_status()?;
+
+    let bytes = response.bytes()?;
+    let mut content = bytes.as_ref();
+    let mut file = File::create(&file_path)?;
+    copy(&mut content, &mut file)?;
+
+    println!("Downloaded {} to {:?}", filename, file_path);
+    Ok(file_path)
+}
 
 fn main() {
     let native_options = eframe::NativeOptions::default();
@@ -175,6 +211,10 @@ impl eframe::App for MyEguiApp {
                                             "Launching {}",
                                             self.accounts[self.selected_account]
                                         );
+                                        match download_update() {
+                                            Ok(path) => println!("Downloaded JAR to {:?}", path),
+                                            Err(e) => eprintln!("Download failed: {}", e),
+                                        }
                                     }
 
                                     ui.add_space(14.0);
