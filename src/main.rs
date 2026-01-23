@@ -12,7 +12,6 @@ use zip::ZipArchive;
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt; // <-- import the trait for from_mode
 
-
 fn download_update() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let filename = "dawn.jar";
     let url = "https://cdn.donskyblock.xyz/dawn/latest/dawn.jar";
@@ -42,7 +41,6 @@ fn download_update() -> Result<PathBuf, Box<dyn std::error::Error>> {
     println!("Downloaded {} to {:?}", filename, file_path);
     Ok(file_path)
 }
-
 
 fn download_assets() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let filename = "assets.zip";
@@ -108,7 +106,6 @@ fn download_assets() -> Result<PathBuf, Box<dyn std::error::Error>> {
     println!("Downloaded and extracted {} to {:?}", filename, file_path.parent().unwrap());
     Ok(file_path)
 }
-
 
 fn main() {
     let native_options = eframe::NativeOptions::default();
