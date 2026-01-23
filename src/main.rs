@@ -1,0 +1,227 @@
+use eframe::egui;
+
+fn main() {
+    let native_options = eframe::NativeOptions::default();
+    eframe::run_native(
+        "Dawn Client Launcher",
+        native_options,
+        Box::new(|cc| Box::new(MyEguiApp::new(cc))),
+    );
+}
+
+struct MyEguiApp {
+    accounts: Vec<String>,
+    selected_account: usize,
+    account_menu_open: bool,
+}
+
+impl Default for MyEguiApp {
+    fn default() -> Self {
+        Self {
+            accounts: vec![
+                "Steve".to_string(),
+                "Alex".to_string(),
+                "SkyblockMain".to_string(),
+            ],
+            selected_account: 0,
+            account_menu_open: false,
+        }
+    }
+}
+
+impl MyEguiApp {
+    fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        let mut visuals = egui::Visuals::dark();
+        visuals.widgets.active.bg_fill = egui::Color32::from_rgb(110, 140, 255);
+        visuals.widgets.hovered.bg_fill = egui::Color32::from_rgb(90, 120, 235);
+        visuals.selection.bg_fill = egui::Color32::from_rgb(110, 140, 255);
+        visuals.window_rounding = egui::Rounding::same(14.0);
+        visuals.panel_fill = egui::Color32::from_rgb(20, 20, 26);
+
+        cc.egui_ctx.set_visuals(visuals);
+        Self::default()
+    }
+}
+
+impl eframe::App for MyEguiApp {
+    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(egui::Color32::from_rgb(16, 16, 22)))
+            .show(ctx, |ui| {
+                let size = ui.available_size();
+
+                // ===== TOP BAR =====
+                egui::Frame::none()
+                    .fill(egui::Color32::from_rgb(24, 24, 30))
+                    .inner_margin(egui::Margin::symmetric(18.0, 12.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.heading("🌅 Dawn Client");
+
+                            ui.with_layout(
+                                egui::Layout::right_to_left(egui::Align::Center),
+                                |ui| {
+                                    top_button(ui, "Website");
+                                    ui.add_space(8.0);
+                                    top_button(ui, "Home");
+                                },
+                            );
+                        });
+                    });
+
+                ui.add_space(24.0);
+
+                // ===== CENTER AREA =====
+                ui.allocate_ui_with_layout(
+                    size,
+                    egui::Layout::top_down(egui::Align::Center),
+                    |ui| {
+                        ui.add_space(40.0);
+
+                        ui.heading(
+                            egui::RichText::new("Dawn Client")
+                                .size(38.0)
+                                .strong(),
+                        );
+
+                        ui.colored_label(
+                            egui::Color32::from_rgb(150, 180, 255),
+                            "The best 1.21 Hypixel Skyblock Client",
+                        );
+
+                        ui.add_space(40.0);
+
+                        egui::Frame::none()
+                            .fill(egui::Color32::from_rgb(28, 28, 36))
+                            .rounding(egui::Rounding::same(20.0))
+                            .inner_margin(egui::Margin::same(28.0))
+                            .show(ui, |ui| {
+                                ui.vertical_centered(|ui| {
+                                    ui.label(
+                                        egui::RichText::new("Account")
+                                            .size(16.0)
+                                            .color(egui::Color32::from_rgb(160, 180, 255)),
+                                    );
+
+                                    ui.add_space(8.0);
+
+                                    let button = egui::Button::new(
+                                        egui::RichText::new(&self.accounts[self.selected_account])
+                                            .size(18.0),
+                                    )
+                                        .min_size(egui::vec2(260.0, 42.0))
+                                        .rounding(egui::Rounding::same(12.0))
+                                        .fill(egui::Color32::from_rgb(38, 38, 50));
+
+                                    if ui.add(button).clicked() {
+                                        self.account_menu_open = !self.account_menu_open;
+                                    }
+
+                                    if self.account_menu_open {
+                                        ui.add_space(6.0);
+
+                                        egui::Frame::none()
+                                            .fill(egui::Color32::from_rgb(32, 32, 44))
+                                            .rounding(egui::Rounding::same(12.0))
+                                            .stroke(egui::Stroke::new(
+                                                1.0,
+                                                egui::Color32::from_rgb(70, 90, 150),
+                                            ))
+                                            .show(ui, |ui| {
+                                                for (i, acc) in self.accounts.iter().enumerate() {
+                                                    let selected = i == self.selected_account;
+
+                                                    let row = egui::Button::new(
+                                                        egui::RichText::new(acc)
+                                                            .size(16.0)
+                                                            .color(if selected {
+                                                                egui::Color32::WHITE
+                                                            } else {
+                                                                egui::Color32::from_rgb(
+                                                                    190, 190, 210,
+                                                                )
+                                                            }),
+                                                    )
+                                                        .fill(if selected {
+                                                            egui::Color32::from_rgb(70, 90, 150)
+                                                        } else {
+                                                            egui::Color32::from_rgb(40, 40, 54)
+                                                        })
+                                                        .rounding(egui::Rounding::same(8.0))
+                                                        .min_size(egui::vec2(240.0, 34.0));
+
+                                                    if ui.add(row).clicked() {
+                                                        self.selected_account = i;
+                                                        self.account_menu_open = false;
+                                                    }
+
+                                                    ui.add_space(4.0);
+                                                }
+                                            });
+                                    }
+
+                                    ui.add_space(30.0);
+
+                                    let play = egui::Button::new(
+                                        egui::RichText::new("▶ PLAY")
+                                            .size(26.0)
+                                            .strong(),
+                                    )
+                                        .min_size(egui::vec2(300.0, 70.0))
+                                        .rounding(egui::Rounding::same(22.0));
+
+                                    if ui.add(play).clicked() {
+                                        println!(
+                                            "Launching {}",
+                                            self.accounts[self.selected_account]
+                                        );
+                                    }
+
+                                    ui.add_space(14.0);
+                                    ui.label("Status: Ready");
+                                });
+                            });
+
+                        ui.add_space(26.0);
+
+                        // ===== FOOTER =====
+                        ui.horizontal(|ui| {
+                            footer_button(ui, "🌐 Website");
+                            ui.add_space(8.0);
+                            footer_button(ui, "💬 Discord");
+                            ui.add_space(8.0);
+                            footer_button(ui, "🐦 Twitter");
+                        });
+                    },
+                );
+            });
+    }
+}
+
+// ===== UI HELPERS =====
+
+fn top_button(ui: &mut egui::Ui, text: &str) {
+    let btn = egui::Button::new(
+        egui::RichText::new(text)
+            .size(14.0)
+            .color(egui::Color32::from_rgb(200, 210, 255)),
+    )
+        .rounding(egui::Rounding::same(10.0))
+        .fill(egui::Color32::from_rgb(34, 34, 44))
+        .min_size(egui::vec2(80.0, 30.0));
+
+    ui.add(btn);
+}
+
+fn footer_button(ui: &mut egui::Ui, text: &str) {
+    let btn = egui::Button::new(
+        egui::RichText::new(text)
+            .size(13.0)
+            .color(egui::Color32::from_rgb(180, 190, 230)),
+    )
+        .rounding(egui::Rounding::same(999.0))
+        .fill(egui::Color32::from_rgb(30, 30, 40))
+        .min_size(egui::vec2(110.0, 28.0));
+
+    ui.add(btn);
+}
