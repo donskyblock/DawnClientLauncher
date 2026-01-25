@@ -1,3 +1,9 @@
+mod config;
+mod settings_ui;
+mod dev_menu;
+mod session;
+mod ws;
+
 use eframe::egui;
 use std::env;
 use std::fs::{File, create_dir_all};
@@ -9,6 +15,7 @@ use reqwest::blocking::get;
 use reqwest::Url;
 use zip::ZipArchive;
 use discord_rpc_client::Client as DiscordClient;
+
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt; // <-- import the trait for from_mode
@@ -109,6 +116,7 @@ fn download_assets() -> Result<PathBuf, Box<dyn std::error::Error>> {
 }
 
 fn main() {
+    ws::start_ws_server();
     let native_options = eframe::NativeOptions::default();
     eframe::run_native(
         "Dawn Client Launcher",
@@ -122,6 +130,10 @@ struct MyEguiApp {
     selected_account: usize,
     account_menu_open: bool,
     discord: Option<DiscordClient>,
+    show_settings: bool,
+    show_dev: bool,
+    launching: bool,
+    config: config::LauncherConfig,
 }
 
 
@@ -135,7 +147,13 @@ impl Default for MyEguiApp {
             ],
             selected_account: 0,
             account_menu_open: false,
+
+            show_settings: false,
+            show_dev: false,
+            launching: false,
+
             discord: None,
+            config: config::LauncherConfig::default(),
         }
     }
 }
@@ -167,6 +185,17 @@ impl MyEguiApp {
                 })
         });
 
+        let cfg = config::load_config();
+        let mut app = Self::default();
+
+        app.accounts = if cfg.accounts.is_empty() { app.accounts } else { cfg.accounts.clone() };
+        app.selected_account = cfg.last_account;
+        app.show_settings = false;
+        app.show_dev = false;
+        app.launching = false;
+        app.config = cfg;
+
+
         app.discord = Some(client);
 
         app
@@ -175,6 +204,15 @@ impl MyEguiApp {
 
 impl eframe::App for MyEguiApp {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // ---- POPUPS ----
+        if self.show_settings {
+            settings_ui::draw_settings(ctx, &mut self.show_settings, &mut self.config);
+        }
+
+        if self.config.debug_mode && self.show_dev {
+            dev_menu::draw_dev_menu(ctx, &mut self.show_dev);
+        }
+
         egui::CentralPanel::default()
             .frame(egui::Frame::none().fill(egui::Color32::from_rgb(16, 16, 22)))
             .show(ctx, |ui| {
@@ -191,6 +229,17 @@ impl eframe::App for MyEguiApp {
                             ui.with_layout(
                                 egui::Layout::right_to_left(egui::Align::Center),
                                 |ui| {
+                                    if ui.button("⚙").clicked() {
+                                        self.show_settings = true;
+                                    }
+
+                                    if self.config.debug_mode {
+                                        if ui.button("🛠").clicked() {
+                                            self.show_dev = true;
+                                        }
+                                    }
+
+                                    ui.add_space(8.0);
                                     top_button(ui, "Website");
                                     ui.add_space(8.0);
                                     top_button(ui, "Home");
@@ -202,153 +251,161 @@ impl eframe::App for MyEguiApp {
                 ui.add_space(24.0);
 
                 // ===== CENTER AREA =====
-                ui.allocate_ui_with_layout(
-                    size,
-                    egui::Layout::top_down(egui::Align::Center),
-                    |ui| {
-                        ui.add_space(40.0);
+                ui.allocate_ui_with_layout(size, egui::Layout::top_down(egui::Align::Center), |ui| {
+                    ui.add_space(40.0);
 
-                        ui.heading(
-                            egui::RichText::new("Dawn Client")
-                                .size(38.0)
-                                .strong(),
-                        );
+                    ui.heading(
+                        egui::RichText::new("Dawn Client")
+                            .size(38.0)
+                            .strong(),
+                    );
 
-                        ui.colored_label(
-                            egui::Color32::from_rgb(150, 180, 255),
-                            "The best 1.21 Hypixel Skyblock Client",
-                        );
+                    ui.colored_label(
+                        egui::Color32::from_rgb(150, 180, 255),
+                        "The best 1.21 Hypixel Skyblock Client",
+                    );
 
-                        ui.add_space(40.0);
+                    ui.add_space(40.0);
 
-                        egui::Frame::none()
-                            .fill(egui::Color32::from_rgb(28, 28, 36))
-                            .rounding(egui::Rounding::same(20.0))
-                            .inner_margin(egui::Margin::same(28.0))
-                            .show(ui, |ui| {
-                                ui.vertical_centered(|ui| {
-                                    ui.label(
-                                        egui::RichText::new("Account")
-                                            .size(16.0)
-                                            .color(egui::Color32::from_rgb(160, 180, 255)),
-                                    );
+                    egui::Frame::none()
+                        .fill(egui::Color32::from_rgb(28, 28, 36))
+                        .rounding(egui::Rounding::same(20.0))
+                        .inner_margin(egui::Margin::same(28.0))
+                        .show(ui, |ui| {
+                            ui.vertical_centered(|ui| {
+                                ui.label(
+                                    egui::RichText::new("Account")
+                                        .size(16.0)
+                                        .color(egui::Color32::from_rgb(160, 180, 255)),
+                                );
 
-                                    ui.add_space(8.0);
+                                ui.add_space(8.0);
 
-                                    let button = egui::Button::new(
-                                        egui::RichText::new(&self.accounts[self.selected_account])
-                                            .size(18.0),
-                                    )
-                                        .min_size(egui::vec2(260.0, 42.0))
+                                let button = egui::Button::new(
+                                    egui::RichText::new(&self.accounts[self.selected_account])
+                                        .size(18.0),
+                                )
+                                    .min_size(egui::vec2(260.0, 42.0))
+                                    .rounding(egui::Rounding::same(12.0))
+                                    .fill(egui::Color32::from_rgb(38, 38, 50));
+
+                                if ui.add(button).clicked() {
+                                    self.account_menu_open = !self.account_menu_open;
+                                }
+
+                                if self.account_menu_open {
+                                    ui.add_space(6.0);
+
+                                    egui::Frame::none()
+                                        .fill(egui::Color32::from_rgb(32, 32, 44))
                                         .rounding(egui::Rounding::same(12.0))
-                                        .fill(egui::Color32::from_rgb(38, 38, 50));
+                                        .stroke(egui::Stroke::new(
+                                            1.0,
+                                            egui::Color32::from_rgb(70, 90, 150),
+                                        ))
+                                        .show(ui, |ui| {
+                                            for (i, acc) in self.accounts.iter().enumerate() {
+                                                let selected = i == self.selected_account;
 
-                                    if ui.add(button).clicked() {
-                                        self.account_menu_open = !self.account_menu_open;
-                                    }
-
-                                    if self.account_menu_open {
-                                        ui.add_space(6.0);
-
-                                        egui::Frame::none()
-                                            .fill(egui::Color32::from_rgb(32, 32, 44))
-                                            .rounding(egui::Rounding::same(12.0))
-                                            .stroke(egui::Stroke::new(
-                                                1.0,
-                                                egui::Color32::from_rgb(70, 90, 150),
-                                            ))
-                                            .show(ui, |ui| {
-                                                for (i, acc) in self.accounts.iter().enumerate() {
-                                                    let selected = i == self.selected_account;
-
-                                                    let row = egui::Button::new(
-                                                        egui::RichText::new(acc)
-                                                            .size(16.0)
-                                                            .color(if selected {
-                                                                egui::Color32::WHITE
-                                                            } else {
-                                                                egui::Color32::from_rgb(
-                                                                    190, 190, 210,
-                                                                )
-                                                            }),
-                                                    )
-                                                        .fill(if selected {
-                                                            egui::Color32::from_rgb(70, 90, 150)
+                                                let row = egui::Button::new(
+                                                    egui::RichText::new(acc)
+                                                        .size(16.0)
+                                                        .color(if selected {
+                                                            egui::Color32::WHITE
                                                         } else {
-                                                            egui::Color32::from_rgb(40, 40, 54)
-                                                        })
-                                                        .rounding(egui::Rounding::same(8.0))
-                                                        .min_size(egui::vec2(240.0, 34.0));
-
-                                                    if ui.add(row).clicked() {
-                                                        self.selected_account = i;
-                                                        self.account_menu_open = false;
-                                                    }
-
-                                                    ui.add_space(4.0);
-                                                }
-                                            });
-                                    }
-
-                                    ui.add_space(30.0);
-
-                                    let play = egui::Button::new(
-                                        egui::RichText::new("▶ PLAY")
-                                            .size(26.0)
-                                            .strong(),
-                                    )
-                                        .min_size(egui::vec2(300.0, 70.0))
-                                        .rounding(egui::Rounding::same(22.0));
-
-                                    if ui.add(play).clicked() {
-                                        if let Some(discord) = &mut self.discord {
-                                            let account = &self.accounts[self.selected_account];
-
-                                            let _ = discord.set_activity(|act| {
-                                                act.state("Playing Skyblock")
-                                                    .details(format!("Account: {}", account))
-                                                    .assets(|ass| {
-                                                        ass.large_image("logo")
-                                                            .large_text("Dawn Client")
+                                                            egui::Color32::from_rgb(190, 190, 210)
+                                                        }),
+                                                )
+                                                    .fill(if selected {
+                                                        egui::Color32::from_rgb(70, 90, 150)
+                                                    } else {
+                                                        egui::Color32::from_rgb(40, 40, 54)
                                                     })
-                                            });
-                                        }
+                                                    .rounding(egui::Rounding::same(8.0))
+                                                    .min_size(egui::vec2(240.0, 34.0));
 
-                                        match download_update() {
-                                            Ok(path) => println!("Downloaded JAR to {:?}", path),
-                                            Err(e) => eprintln!("Download failed: {}", e),
-                                        }
-                                        match download_assets() {
-                                            Ok(path) => println!("Downloaded Assets to {:?}", path),
-                                            Err(e) => eprintln!("Download failed: {}", e),
-                                        }
+                                                if ui.add(row).clicked() {
+                                                    self.selected_account = i;
+                                                    self.account_menu_open = false;
+                                                }
 
-                                        println!(
-                                            "Launching {}",
-                                            self.accounts[self.selected_account]
-                                        );
+                                                ui.add_space(4.0);
+                                            }
+                                        });
+                                }
+
+                                ui.add_space(14.0);
+
+                                // ---- SESSION LOGIN ----
+                                if self.config.debug_mode {
+                                    if ui.button("Login using Session").clicked() {
+                                        let ign = session::fake_session_login();
+
+                                        self.accounts.push(ign.clone());
+                                        self.selected_account = self.accounts.len() - 1;
+
+                                        self.config.accounts = self.accounts.clone();
+                                        self.config.last_account = self.selected_account;
+                                        config::save_config(&self.config);
                                     }
 
+                                    ui.add_space(20.0);
+                                }
+                                let play = egui::Button::new(
+                                    egui::RichText::new(if self.launching { "Launching..." } else { "▶ PLAY" })
+                                        .size(26.0)
+                                        .strong(),
+                                )
+                                    .min_size(egui::vec2(300.0, 70.0))
+                                    .rounding(egui::Rounding::same(22.0));
 
-                                    ui.add_space(14.0);
-                                    ui.label("Status: Ready");
+                                if ui.add(play).clicked() && !self.launching {
+                                    self.launching = true;
+
+                                    if let Some(discord) = &mut self.discord {
+                                        let account = &self.accounts[self.selected_account];
+
+                                        let _ = discord.set_activity(|act| {
+                                            act.state("Playing Skyblock")
+                                                .details(format!("Account: {}", account))
+                                                .assets(|ass| {
+                                                    ass.large_image("logo")
+                                                        .large_text("Dawn Client")
+                                                })
+                                        });
+                                    }
+
+                                    let _ = download_update();
+                                    let _ = download_assets();
+
+                                    println!("Launching {}", self.accounts[self.selected_account]);
+
+                                    self.launching = false;
+                                }
+
+                                ui.add_space(14.0);
+                                ui.label(if self.launching {
+                                    "Status: Launching..."
+                                } else {
+                                    "Status: Ready"
                                 });
                             });
-
-                        ui.add_space(26.0);
-
-                        // ===== FOOTER =====
-                        ui.horizontal(|ui| {
-                            footer_button(ui, "🌐 Website");
-                            ui.add_space(8.0);
-                            footer_button(ui, "💬 Discord");
-                            ui.add_space(8.0);
-                            footer_button(ui, "🐦 Twitter");
                         });
-                    },
-                );
+
+                    ui.add_space(26.0);
+
+                    // ===== FOOTER =====
+                    ui.horizontal(|ui| {
+                        footer_button(ui, "🌐 Website");
+                        ui.add_space(8.0);
+                        footer_button(ui, "💬 Discord");
+                        ui.add_space(8.0);
+                        footer_button(ui, "🐦 Twitter");
+                    });
+                });
             });
     }
+
 }
 
 // ===== UI HELPERS =====
