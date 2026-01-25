@@ -8,6 +8,7 @@ use std::io;
 use reqwest::blocking::get;
 use reqwest::Url;
 use zip::ZipArchive;
+use discord_rpc_client::Client as DiscordClient;
 
 #[cfg(unix)]
 use std::os::unix::fs::PermissionsExt; // <-- import the trait for from_mode
@@ -113,14 +114,16 @@ fn main() {
         "Dawn Client Launcher",
         native_options,
         Box::new(|cc| Box::new(MyEguiApp::new(cc))),
-    );
+    ).unwrap();
 }
 
 struct MyEguiApp {
     accounts: Vec<String>,
     selected_account: usize,
     account_menu_open: bool,
+    discord: Option<DiscordClient>,
 }
+
 
 impl Default for MyEguiApp {
     fn default() -> Self {
@@ -132,9 +135,11 @@ impl Default for MyEguiApp {
             ],
             selected_account: 0,
             account_menu_open: false,
+            discord: None,
         }
     }
 }
+
 
 impl MyEguiApp {
     fn new(cc: &eframe::CreationContext<'_>) -> Self {
@@ -146,7 +151,25 @@ impl MyEguiApp {
         visuals.panel_fill = egui::Color32::from_rgb(20, 20, 26);
 
         cc.egui_ctx.set_visuals(visuals);
-        Self::default()
+
+        let mut app = Self::default();
+
+        // ---- DISCORD RPC INIT ----
+        let mut client = DiscordClient::new(1464337948270006446);
+        client.start();
+
+        let _ = client.set_activity(|act| {
+            act.state("In the launcher")
+                .details("Dawn Client")
+                .assets(|ass| {
+                    ass.large_image("logo")
+                        .large_text("Dawn Client Launcher")
+                })
+        });
+
+        app.discord = Some(client);
+
+        app
     }
 }
 
@@ -278,6 +301,19 @@ impl eframe::App for MyEguiApp {
                                         .rounding(egui::Rounding::same(22.0));
 
                                     if ui.add(play).clicked() {
+                                        if let Some(discord) = &mut self.discord {
+                                            let account = &self.accounts[self.selected_account];
+
+                                            let _ = discord.set_activity(|act| {
+                                                act.state("Playing Skyblock")
+                                                    .details(format!("Account: {}", account))
+                                                    .assets(|ass| {
+                                                        ass.large_image("logo")
+                                                            .large_text("Dawn Client")
+                                                    })
+                                            });
+                                        }
+
                                         match download_update() {
                                             Ok(path) => println!("Downloaded JAR to {:?}", path),
                                             Err(e) => eprintln!("Download failed: {}", e),
@@ -286,11 +322,13 @@ impl eframe::App for MyEguiApp {
                                             Ok(path) => println!("Downloaded Assets to {:?}", path),
                                             Err(e) => eprintln!("Download failed: {}", e),
                                         }
+
                                         println!(
                                             "Launching {}",
                                             self.accounts[self.selected_account]
                                         );
                                     }
+
 
                                     ui.add_space(14.0);
                                     ui.label("Status: Ready");
