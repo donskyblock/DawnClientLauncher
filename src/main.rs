@@ -49,6 +49,41 @@ fn download_update() -> Result<PathBuf, Box<dyn std::error::Error>> {
     println!("Downloaded {} to {:?}", filename, file_path);
     Ok(file_path)
 }
+fn download_minecraft() -> Result<PathBuf, Box<dyn std::error::Error>> {
+    let filename = "Minecraft.jar";
+    let url = "https://cdn.donskyblock.xyz/dawn/latest/minecraft.jar";
+
+    // OS-specific app data dir
+    let app_data_dir = if cfg!(target_os = "windows") {
+        env::var("APPDATA")?
+    } else {
+        let home = env::var("HOME")?;
+        format!("{}/.local/share", home)
+    };
+
+    let mut file_path = PathBuf::from(&app_data_dir);
+    file_path.push("dawnclient");
+    file_path.push("libs");
+    create_dir_all(&file_path)?;
+    if file_path.exists() {
+        println!("{} already exists at {:?}", filename, file_path);
+        return Ok(file_path);
+    }
+
+    file_path.push(filename);
+
+
+    let url = Url::parse(url)?;
+    let response = reqwest::blocking::get(url)?.error_for_status()?;
+
+    let bytes = response.bytes()?;
+    let mut content = bytes.as_ref();
+    let mut file = File::create(&file_path)?;
+    copy(&mut content, &mut file)?;
+
+    println!("Downloaded {} to {:?}", filename, file_path);
+    Ok(file_path)
+}
 
 fn download_assets() -> Result<PathBuf, Box<dyn std::error::Error>> {
     let filename = "assets.zip";
@@ -114,6 +149,9 @@ fn download_assets() -> Result<PathBuf, Box<dyn std::error::Error>> {
     println!("Downloaded and extracted {} to {:?}", filename, file_path.parent().unwrap());
     Ok(file_path)
 }
+
+
+
 
 fn main() {
     ws::start_ws_server();
